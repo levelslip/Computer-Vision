@@ -31,6 +31,18 @@ EOF
 description = "Lint Python code and notebooks with ruff"
 run = "ruff check --exclude .agents ."
 
+[tasks.export-models]
+description = "Train and export all 7 models (Exp 1-7) to ONNX + native backups"
+run = "python scripts/export_models.py"
+
+[tasks.app-build]
+description = "Build Vite frontend and Rust ONNX Runtime backend"
+run = "(cd app/frontend && bun install && bun run build) && (cd app/backend && cargo build --release)"
+
+[tasks.app]
+description = "Run the Flowers299 CV web application on http://127.0.0.1:8080"
+run = "./app/backend/target/release/flowers-cv-backend"
+
 [tasks.index]
 description = "Re-index notebooks and reports in the local XERJ node"
 run = 'xerj autoindex . --prefix "$XERJ_PREFIX" --url http://127.0.0.1:9200 --progress plain'

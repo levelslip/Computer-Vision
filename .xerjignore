@@ -1,6 +1,10 @@
 # Exclude large image dataset, rendered figures, parquet caches, and local env/state
 Flowers299/
+models/
 figures/
+app/backend/target/
+app/frontend/node_modules/
+app/frontend/dist/
 *.parquet
 .venv/
 .xerj/

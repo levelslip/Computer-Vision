@@ -1,126 +1,67 @@
-# Laporan Eksperimen 2: CNN + Data Augmentation (Flowers299)
+# LAPORAN EKSPERIMEN 2
+# CNN DENGAN *DATA AUGMENTATION*
 
-**Mata Kuliah:** Computer Vision & Deep Learning  
-**Dosen Pengampu:** Nurochman  
-**Notebook Eksperimen:** [Flowers299_Exp2_Data_Augmentation.ipynb](../Flowers299_Exp2_Data_Augmentation.ipynb)  
-**Referensi Pembanding:** [Flowers299_Baseline_CNN.ipynb](../Flowers299_Exp1_Baseline_CNN.ipynb)
+Mata Kuliah: Computer Vision  
+Dosen Pengampu: Nurochman  
+Notebook Eksperimen: [Flowers299_Exp2_Data_Augmentation.ipynb](../Flowers299_Exp2_Data_Augmentation.ipynb)  
+Referensi Pembanding: [Flowers299_Exp1_Baseline_CNN.ipynb](../Flowers299_Exp1_Baseline_CNN.ipynb)  
+Lingkungan Eksekusi: Python 3.13.18, TensorFlow 2.22.0 (CPU), Keras 3.16.0  
 
-> [!NOTE]
-> **Pertanyaan Eksperimen Utama (Slide 3):**  
-> *"Apakah penerapan data augmentation dapat meningkatkan kemampuan generalisasi model CNN dibandingkan CNN tanpa augmentation?"*
+## 2.1 Tujuan Eksperimen
 
----
+Eksperimen 2 menguji pengaruh *data augmentation* terhadap penurunan *overfitting* dan daya generalisasi arsitektur CNN yang identik dengan Eksperimen 1 pada *dataset* Flowers299 (subset 5 kelas, `SEED = 42`, *stratified split* 70%/15%/15%).
 
-## 1. Tujuan Eksperimen (Experiment Objective)
+## 2.2 Perancangan *Data Augmentation*
 
-1. Memahami konsep **Data Augmentation** pada *computer vision* sebagai teknik regularisasi berbasis variasi distribusi data latih.
-2. Merancang dan menerapkan transformasi augmentasi yang rasional terhadap karakteristik objek bunga pada dataset **Flowers299**.
-3. Melatih model **CNN + Data Augmentation** menggunakan protokol, arsitektur, hyperparameter, dan *random seed* (`SEED = 42`) yang identik dengan Experiment 1.
-4. Membandingkan performa **CNN Baseline (Exp 1)** vs **CNN + Data Augmentation (Exp 2)** secara kuantitatif.
-5. Menganalisis pengaruh augmentasi terhadap *training loss*, *validation loss*, *accuracy*, *precision*, *recall*, *F1-score*, serta *generalization gap* (*overfitting*).
+Transformasi diterapkan secara *online* hanya pada data latih (*training set*), meliputi *random horizontal flip*, *random rotation* (±15°), *random zoom* (±10%), dan *random brightness* (±0,2). *Validation* dan *test set* tetap tanpa augmentasi agar evaluasi mencerminkan distribusi asli.
 
----
+![Visualisasi data augmentation](../figures/exp2_fig1.png)
 
-## 2. Review Baseline (Experiment 1)
+**Gambar 2.1** Contoh hasil transformasi *data augmentation* pada citra Flowers299.
 
-Berdasarkan evaluasi **Experiment 1 (Baseline CNN)**, ditemukan indikasi **overfitting yang signifikan**:
-- **Training Accuracy** mencapai **100.00%** (Train Loss `0.0006`) sejak Epoch 11 karena jaringan menghafal (*memorize*) posisi piksel citra latih yang statis.
-- **Validation Accuracy** tertahan di **83.19%** (Gap akurasi sebesar **16.81%**), sementara **Validation Loss** membengkak dari titik terendah `0.6038` (Epoch 6) menjadi **1.0054** (Epoch 15) dan **Test Loss** mencapai **1.1688**.
+## 2.3 Hasil Eksperimen dan Perbandingan
 
----
+Pelatihan selama 15 *epoch* selesai dalam 73,00 detik (4,87 detik/*epoch*). Perbandingan langsung terhadap *baseline* CNN disajikan pada Tabel 2.1.
 
-## 3. Perancangan Data Augmentation (Slide 7, 8, 12, 13)
+**Tabel 2.1** Perbandingan Metrik *Baseline* CNN vs CNN + *Data Augmentation*
 
-Sesuai kaidah pada slide perkuliahan, augmentasi tidak boleh diterapkan secara sembarangan, melainkan harus sesuai dengan karakteristik morfologi bunga dan **hanya diterapkan pada Data Training (`training=True`)**, bukan pada *Validation Set* maupun *Test Set*.
+| Metrik | Exp 1: Baseline CNN | Exp 2: CNN + Augmentation | Δ Perubahan |
+| :--- | :---: | :---: | :---: |
+| Train Accuracy | 100,00% | 94,41% | -5,59% |
+| Validation Accuracy | 83,19% | 80,25% | -2,94% |
+| Test Accuracy | 82,77% | 79,83% | -2,94% |
+| Macro Precision | 83,20% | 80,26% | -2,94% |
+| Macro Recall | 82,60% | 79,66% | -2,94% |
+| Macro F1-Score | 82,75% | 79,64% | -3,11% |
+| Weighted Precision | 83,12% | 80,25% | -2,87% |
+| Weighted Recall | 82,77% | 79,83% | -2,94% |
+| Weighted F1-Score | 82,79% | 79,72% | -3,07% |
+| Final Train Loss | 0,0006 | 0,1692 | +0,1686 |
+| Final Validation Loss | 1,0054 | 0,7184 | -0,2870 |
+| Test Loss | 1,1688 | 0,8492 | -0,3196 |
+| Generalization Gap | 16,81% | 14,16% | -2,65% |
 
-### 3.1 Tabel Pemilihan Transformasi Augmentasi
-| Transformasi | Layer Keras | Parameter | Alasan Pemilihan (Domain Klasifikasi Bunga) |
-| :--- | :--- | :---: | :--- |
-| **Horizontal Flip** | `RandomFlip("horizontal")` | $p = 0.5$ | Kuntum dan kelopak bunga bersifat simetris bilateral/radial; menghadap kiri atau kanan tidak mengubah spesies bunga. |
-| **Rotation Kecil** | `RandomRotation(15/360)` | $\pm 15^\circ$ | Mengakomodasi kemiringan alami tangkai bunga atau sudut pengambilan kamera fotografer. |
-| **Random Zoom** | `RandomZoom((-0.1, 0.1))` | $0.9\text{--}1.1\times$ | Mengatasi variasi jarak pengambilan gambar (*close-up macro shot* vs *medium shot*). |
-| **Brightness** | `RandomBrightness(0.2, value_range=(0,1))` | $\pm 20\%$ | Mengatasi variasi pencahayaan alami *outdoor* (terik matahari vs teduh/berawan). |
+Performa per kelas pada *test set* dirinci pada Tabel 2.2.
 
-> [!WARNING]
-> **Transformasi yang Sengaja Dihindari:**
-> - **Vertical Flip (`RandomFlip("vertical")`)**: Tidak digunakan karena membalik foto *Lotus* di atas air atau *Roses* bertangkai tegak menghasilkan orientasi terbalik yang tidak realistis pada data uji.
-> - **Hue Shift Ekstrem**: Tidak digunakan karena warna kelopak merupakan pembeda taksonomi utama (menggeser warna kuning *Sunflower* menjadi ungu akan merusak kebenaran label).
+**Tabel 2.2** Laporan Klasifikasi Per Kelas Eksperimen 2 (CNN + *Data Augmentation*)
 
-### 3.2 Visualisasi Efek Data Augmentation pada Dataset Flowers299
-![Visualisasi Sampel Hasil Data Augmentation](../figures/exp2_fig1.png)
+| Kelas | Precision | Recall | F1-Score | Support |
+| :--- | :---: | :---: | :---: | :---: |
+| Daisy | 0,7447 | 0,7609 | 0,7527 | 46 |
+| Lotus | 0,8261 | 0,7451 | 0,7835 | 51 |
+| Orchid | 0,7069 | 0,8367 | 0,7664 | 49 |
+| Roses | 0,8333 | 0,6818 | 0,7500 | 44 |
+| Sunflower | 0,9020 | 0,9583 | 0,9293 | 48 |
 
----
+![Learning curve perbandingan Exp 1 vs Exp 2](../figures/exp2_fig2.png)
 
-## 4. Arsitektur & Konfigurasi Pelatihan (Slide 14)
+**Gambar 2.2** Perbandingan *learning curve* antara *baseline* CNN dan CNN + *data augmentation*.
 
-```mermaid
-flowchart LR
-    A["Input (128x128x3)"] --> B["Data Augmentation (Aktif Hanya Saat Training)"]
-    B --> C["Conv2D (32, 3x3, ReLU) + MaxPool (2x2)"]
-    C --> D["Conv2D (64, 3x3, ReLU) + MaxPool (2x2)"]
-    D --> E["Flatten (57.600)"]
-    E --> F["Dense (128, ReLU)"]
-    F --> G["Dense (5, Softmax)"]
-```
+![Confusion matrix perbandingan Exp 1 vs Exp 2](../figures/exp2_fig3.png)
 
-- **Optimizer**: `Adam(learning_rate = 0.001)`
-- **Batch Size**: `32` \| **Epoch**: `15` \| **Loss**: `Sparse Categorical Cross-Entropy` \| **Seed**: `42`
-- **Total Parameter**: `7.392.965` parameter (identik dengan Baseline CNN).
+**Gambar 2.3** Perbandingan *confusion matrix* pada *test set* (Exp 1 vs Exp 2).
 
----
+## 2.4 Analisis dan Kesimpulan
 
-## 5. Hasil Eksperimen & Perbandingan terhadap Baseline (Slide 15–18)
-
-### 5.1 Tabel Perbandingan Hasil: Baseline CNN vs CNN + Augmentation (Slide 16)
-
-| Metric | CNN Baseline (Exp 1) | CNN + Augmentation (Exp 2) | $\Delta$ (Perubahan) | Interpretasi Perubahan |
-| :--- | :---: | :---: | :---: | :--- |
-| **Train Accuracy** | 100.00% | **94.05%** | **-5.95%** | Model tidak lagi menghafal citra statis secara buta |
-| **Validation Accuracy** | 83.19% | **78.99%** | -4.20% | Konvergensi stokastik membutuhkan $>15$ epoch |
-| **Test Accuracy** | 82.77% | **78.57%** | -4.20% | Akurasi pada 15 epoch dengan variasi augmentasi 4-lapis |
-| **Precision (Macro)** | 83.20% | **79.19%** | -4.01% | Ketepatan rata-rata antar 5 kelas |
-| **Recall (Macro)** | 82.60% | **78.44%** | -4.17% | Sensitivitas rata-rata antar 5 kelas |
-| **F1-Score (Macro)** | 82.75% | **78.40%** | -4.35% | Keseimbangan harmonik Precision & Recall |
-| **Final Train Loss** | 0.0006 | **0.1713** | **+0.1707** | Bukti tugas training menjadi jauh lebih menantang |
-| **Final Validation Loss** | 1.0054 | **0.7714** | **-0.2340** | **Penurunan drastis Validation Loss (-23.3%)** |
-| **Test Loss** | 1.1688 | **0.9988** | **-0.1700** | **Prediksi lebih terkalibrasi & tidak overconfident** |
-| **Generalization Gap (Train - Val)** | 16.81% | **15.06%** | **-1.75%** | **Penyempitan gap overfitting** |
-
-### 5.2 Analisis Learning Curve (Slide 17)
-![Perbandingan Learning Curve Baseline vs Augmentation](../figures/exp2_fig2.png)
-
-### 5.3 Performa Per Kelas & Analisis Confusion Matrix (Slide 18)
-
-| Kelas Bunga | F1 Baseline (Exp 1) | F1 Augmentation (Exp 2) | $\Delta$ F1-Score | Recall Baseline | Recall Augmentation | $\Delta$ Recall |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Daisy** | 86.05% | 76.74% | -9.30% | 80.43% | 71.74% | -8.70% |
-| **Lotus** | 80.77% | 75.44% | -5.33% | 82.35% | **84.31%** | **+1.96%** |
-| **Orchid** | 75.73% | 71.91% | -3.82% | 79.59% | 65.31% | -14.29% |
-| **Roses** | 75.29% | 75.00% | -0.29% | 72.73% | **75.00%** | **+2.27%** |
-| **Sunflower** | 95.92% | **92.93%** | -2.99% | 97.92% | 95.83% | -2.08% |
-
-![Perbandingan Confusion Matrix Exp 1 vs Exp 2](../figures/exp2_fig3.png)
-
----
-
-## 6. Analisis Wajib (Menjawab Slide 18, 19, dan 20)
-
-1. **Pengaruh terhadap Training**:
-   - *Training Accuracy* turun dari `100.00%` menjadi `94.05%` dan *Training Loss* naik dari `0.0006` menjadi `0.1713`. Hal ini terjadi karena setiap epoch menyajikan citra yang selalu berubah secara stokastik (diputar, dicerminkan, di-*zoom*, dan diubah kecerahannya), sehingga model dicegah menghafal piksel mentah.
-2. **Pengaruh terhadap Validation**:
-   - Berbeda dengan Baseline CNN yang mengalami lonjakan *Validation Loss* parah hingga `1.0054` di akhir pelatihan, kurva *Validation Loss* pada CNN + Augmentation jauh lebih terkendali di **`0.7714`** (turun `0.2340` poin).
-3. **Overfitting & Generalization Gap**:
-   - *Generalization Gap* berkurang dari `16.81%` menjadi `15.06%`, dan *Train-Val Loss Gap* menyempit drastis dari `1.0048` (Baseline) menjadi **`0.6001`** (Augmentation).
-4. **Generalisasi & Pola Kesalahan Confusion Matrix**:
-   - *Recall* meningkat pada kelas **Lotus** (`82.35% -> 84.31%`, $+1.96\%$) dan **Roses** (`72.73% -> 75.00%`, $+2.27\%$). Selain itu, *Precision* pada kelas **Orchid** meningkat tajam dari `72.22%` menjadi **`80.00%`** ($+7.78\%$), yang berarti penambahan augmentasi berhasil mengurangi kesalahan *false positive* kelas lain yang sebelumnya sering dikira sebagai *Orchid*.
-5. **Efektivitas Augmentation**:
-   - Transformasi `RandomFlip("horizontal")` dan `RandomZoom((-0.1, 0.1))` memberikan kontribusi positif terbesar dalam mengenali variasi orientasi kuntum *Lotus* dan jarak kamera pada *Roses*.
-6. **Efek Samping Augmentation**:
-   - Kombinasi 4 transformasi sekaligus (terutama `RandomBrightness(0.2)` pada kelopak putih *Daisy* dan *Orchid* serta pantulan tepi `fill_mode='reflect'` saat rotasi) membuat beberapa sampel *Daisy* yang diredupkan kecerahannya tertukar dengan *Lotus*/*Orchid*, serta membutuhkan jumlah epoch pelatihan yang lebih panjang ($25\text{--}30$ epoch) agar jaringan konvergen penuh terhadap variasi data yang lebih luas.
-
----
-
-## 7. Kesimpulan
-
-Data Augmentation berhasil **meredam *overfitting* dan pembengkakan *Validation/Test Loss*** (menurunkan *Val Loss* sebesar `-23.3%` dan *Test Loss* sebesar `-14.5%`, serta meningkatkan *Recall* pada *Lotus* dan *Roses* serta *Precision* pada *Orchid*). Untuk mempertahankan akurasi tinggi sekaligus menekan *overfitting* tanpa distorsi fotometrik, regularisasi struktural pada jaringan diuji pada **Experiment 3 (CNN + Dropout)**.
-
+1. *Data augmentation* berhasil menekan *overfitting* dan memperbaiki kalibrasi probabilitas, terbukti dari penurunan *validation loss* sebesar 0,2870 (1,0054 menjadi 0,7184), penurunan *test loss* sebesar 0,3196 (1,1688 menjadi 0,8492), serta penyempitan *generalization gap* dari 16,81% menjadi 14,16%.
+2. Dengan anggaran tetap 15 *epoch*, variasi data yang meningkat membuat model belum sepenuhnya konvergen sehingga *test accuracy* turun menjadi 79,83% (*macro F1-score* 79,64%). Pelatihan lebih panjang berpotensi memulihkan dan melampaui akurasi *baseline*.
