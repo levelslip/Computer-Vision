@@ -1,0 +1,11 @@
+# Dataset & generated local environments
+Flowers299/
+.venv/
+.xerj/
+
+# OS & Python / Jupyter caches
+.DS_Store
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.ruff_cache/

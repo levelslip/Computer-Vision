@@ -1,0 +1,36 @@
+[env]
+_.python.venv = { path = "{{env.HOME}}/.venvs/shared", create = false }
+XERJ_PREFIX = "computer-vision"
+
+[tasks.check]
+description = "Verify shared Python environment, required packages, and dataset files"
+run = """
+python - <<'EOF'
+import importlib, pathlib, sys
+
+expected = (pathlib.Path.home() / ".venvs" / "shared").resolve()
+actual = pathlib.Path(sys.prefix).resolve()
+print(f"Python: {sys.executable} ({sys.version.split()[0]})")
+print(f"Venv:   {actual}")
+assert actual == expected, f"Expected venv {expected}, got {actual}"
+
+for mod in ["tensorflow", "keras", "numpy", "pandas", "matplotlib", "seaborn", "scipy", "sklearn", "PIL", "pyarrow", "ipykernel"]:
+    m = importlib.import_module(mod)
+    print(f"  {mod}: {getattr(m, '__version__', 'ok')}")
+
+import tensorflow as tf
+print("TF devices:", tf.config.list_physical_devices())
+
+for p in ["Flowers299", "flowers299_metadata.parquet", "flowers299_sample_quality.parquet"]:
+    assert pathlib.Path(p).exists(), f"Missing {p}"
+print("Dataset & parquet caches: ok")
+EOF
+"""
+
+[tasks.lint]
+description = "Lint Python code and notebooks with ruff"
+run = "ruff check --exclude .agents ."
+
+[tasks.index]
+description = "Re-index notebooks and reports in the local XERJ node"
+run = 'xerj autoindex . --prefix "$XERJ_PREFIX" --url http://127.0.0.1:9200 --progress plain'

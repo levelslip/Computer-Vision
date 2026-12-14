@@ -1,0 +1,8 @@
+# Exclude large image dataset, rendered figures, parquet caches, and local env/state
+Flowers299/
+figures/
+*.parquet
+.venv/
+.xerj/
+.ipynb_checkpoints/
+__pycache__/
