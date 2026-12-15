@@ -8,6 +8,14 @@
       "source": "K-Dense-AI/scientific-agent-skills",
       "sourceType": "github"
     },
+    "frontend-design": {
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "installMode": "copy",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
     "jupyter-notebook": {
       "commit": "49f948faa9258a0c61caceaf225e179651397431",
       "computedHash": "1c916a3da1adb570021712959aa51f992ed8f9c1de50b79f5eca43fffb0a2c4e",

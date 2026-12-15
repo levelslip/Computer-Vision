@@ -57,9 +57,6 @@ export default function App() {
   const [filterClass, setFilterClass] = useState('all')
   const [tab, setTab] = useState<InputTab>('test')
 
-  const [modelA, setModelA] = useState('exp6_mobilenetv2_ft')
-  const [modelB, setModelB] = useState('exp7_vit')
-
   const [selectedTest, setSelectedTest] = useState<TestSample | null>(null)
   const [customFile, setCustomFile] = useState<Blob | null>(null)
   const [customPreview, setCustomPreview] = useState<string | null>(null)
@@ -77,32 +74,19 @@ export default function App() {
   useEffect(() => {
     fetch('/api/models')
       .then((r) => r.json())
-      .then((d: ModelsResponse) => {
-        setMeta(d)
-        if (d.models.length >= 2) {
-          const hasMob = d.models.some((m) => m.id === 'exp6_mobilenetv2_ft')
-          const hasVit = d.models.some((m) => m.id === 'exp7_vit')
-          setModelA(hasMob ? 'exp6_mobilenetv2_ft' : d.models[0].id)
-          setModelB(hasVit ? 'exp7_vit' : d.models[d.models.length - 1].id)
-        }
-      })
+      .then(setMeta)
       .catch(() => setError('Gagal memuat daftar model dari server Rust.'))
   }, [])
 
   useEffect(() => {
-    const qs = filterClass === 'all' ? '' : `?class=${encodeURIComponent(filterClass)}`
-    fetch(`/api/test-samples${qs}`)
+    fetch('/api/test-samples')
       .then((r) => r.json())
       .then((list: TestSample[]) => {
         setSamples(list)
-        if (!selectedTest && list.length > 0) {
-          setSelectedTest(list[0])
-        }
+        setSelectedTest(list[0] ?? null)
       })
-      .catch(() => setError('Gagal memuat daftar citra test set.'))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterClass])
-
+      .catch(() => setError('Galeri gagal dimuat. Muat ulang halaman untuk mencoba lagi.'))
+  }, [])
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop())
@@ -113,60 +97,65 @@ export default function App() {
 
   useEffect(() => stopCamera, [stopCamera])
 
-  const runCompare = useCallback(
-    async (opts?: { test?: TestSample | null; file?: Blob | null; truth?: string; mA?: string; mB?: string }) => {
-      const targetA = opts?.mA ?? modelA
-      const targetB = opts?.mB ?? modelB
-      const file = opts?.file !== undefined ? opts.file : tab === 'test' ? null : customFile
-      const test = opts?.test !== undefined ? opts.test : tab === 'test' ? selectedTest : null
-      const truth = opts?.truth !== undefined ? opts.truth : customTruth
-
-      if (!file && !test) return
-      setLoading(true)
-      setError(null)
-      try {
-        const fd = new FormData()
-        fd.append('model_a', targetA)
-        fd.append('model_b', targetB)
-        if (file) {
-          fd.append('image', file, 'input.jpg')
-          if (truth) fd.append('ground_truth', truth)
-        } else if (test) {
-          fd.append('test_id', String(test.id))
-        }
-        const res = await fetch('/api/compare', { method: 'POST', body: fd })
+  const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    setComparison(null)
+    const test = tab === 'test' ? selectedTest : null
+    const file = tab === 'test' ? null : customFile
+    if (!meta || (!test && !file)) {
+      setLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    const fd = new FormData()
+    fd.append('all_models', 'true')
+    if (test) fd.append('test_id', String(test.id))
+    if (file) {
+      fd.append('image', file, 'input.jpg')
+      if (customTruth) fd.append('ground_truth', customTruth)
+    }
+    setLoading(true)
+    setError(null)
+    fetch('/api/compare', { method: 'POST', body: fd, signal: controller.signal })
+      .then(async (res) => {
         const body = await res.json()
         if (!res.ok) throw new Error(body.error || 'Prediksi gagal.')
-        setComparison(body as CompareResponse)
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Terjadi kesalahan.')
-      } finally {
-        setLoading(false)
-      }
-    },
-    [customFile, customTruth, modelA, modelB, selectedTest, tab],
-  )
+        if (!controller.signal.aborted) setComparison(body)
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) setError(err.message)
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [meta, tab, selectedTest, customFile, customTruth, retry])
 
-  useEffect(() => {
-    if (tab === 'test' && selectedTest && meta) {
-      void runCompare({ test: selectedTest, file: null })
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedTest?.id, modelA, modelB])
-
-  const handleFile = (file: File) => {
+  useEffect(() => () => {
     if (customPreview) URL.revokeObjectURL(customPreview)
-    const url = URL.createObjectURL(file)
-    setCustomFile(file)
-    setCustomPreview(url)
-    setTab('upload')
-    void runCompare({ file, test: null })
-  }
+  }, [customPreview])
 
+  const chooseSource = (source: InputTab) => {
+    if (source === tab) return
+    stopCamera()
+    setCustomFile(null)
+    setCustomPreview(null)
+    setCustomTruth('')
+    if (meta) setError(null)
+    setTab(source)
+  }
+  const handleFile = (file: Blob) => {
+    setCustomFile(file)
+    setCustomPreview(URL.createObjectURL(file))
+  }
   const startCamera = async () => {
     setError(null)
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+      if (!videoRef.current) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
       streamRef.current = stream
       if (videoRef.current) videoRef.current.srcObject = stream
       setCameraOn(true)
@@ -185,10 +174,8 @@ export default function App() {
     canvas.toBlob(
       (blob) => {
         if (!blob) return
-        if (customPreview) URL.revokeObjectURL(customPreview)
-        setCustomFile(blob)
-        setCustomPreview(URL.createObjectURL(blob))
-        void runCompare({ file: blob, test: null })
+        stopCamera()
+        handleFile(blob)
       },
       'image/jpeg',
       0.92,
@@ -196,245 +183,130 @@ export default function App() {
   }
 
   const previewUrl = tab === 'test' ? selectedTest?.url ?? null : customPreview
-  const previewLabel =
-    tab === 'test'
-      ? selectedTest
-        ? `Test Set #${selectedTest.id} — Ground Truth: ${selectedTest.class}`
-        : 'Pilih citra uji'
-      : customTruth
-        ? `Citra ${tab === 'webcam' ? 'Webcam' : 'Upload'} — Label Asli: ${customTruth}`
-        : `Citra ${tab === 'webcam' ? 'Webcam' : 'Upload'} (tanpa label asli)`
-
+  const truth = tab === 'test' ? selectedTest?.class : customTruth
+  const visible = samples.filter(s => filterClass === 'all' || s.class === filterClass)
   return (
-    <div className="page">
-      <header className="header">
-        <div>
-          <h1>Flowers299 Computer Vision Demo</h1>
-          <p>Perbandingan inferensi side-by-side lintas 7 model (CNN, Transfer Learning MobileNetV2, dan ViT)</p>
-        </div>
-        <span className="pill">Rust Axum + ONNX Runtime · {meta?.models.length ?? 0} Model</span>
+    <main>
+      <header>
+        <svg width="38" height="38" viewBox="-22 -22 44 44" aria-hidden="true">
+          {[0,60,120,180,240,300].map(a =>
+            <ellipse key={a} transform={`rotate(${a})`} cy="-11" rx="5.6" ry="10" fill="currentColor" />)}
+          <circle r="5" fill="#edba46" stroke="white" strokeWidth="2"/>
+        </svg>
+        Flowers299
+        <a href="#models">Daftar model</a>
       </header>
-
-      <div className="layout">
-        <section className="card">
-          <div className="tabs">
-            <button
-              className={`tab ${tab === 'test' ? 'active' : ''}`}
-              onClick={() => {
-                stopCamera()
-                setTab('test')
-              }}
-            >
-              Test Set ({meta?.test_count ?? 238})
-            </button>
-            <button
-              className={`tab ${tab === 'upload' ? 'active' : ''}`}
-              onClick={() => {
-                stopCamera()
-                setTab('upload')
-              }}
-            >
-              Upload
-            </button>
-            <button
-              className={`tab ${tab === 'webcam' ? 'active' : ''}`}
-              onClick={() => setTab('webcam')}
-            >
-              Webcam
-            </button>
+      <div className="intro">
+        <h1>Perbandingan model</h1>
+        <nav aria-label="Sumber foto">
+          {(['test','upload','webcam'] as const).map((source,i) =>
+            <button key={source} aria-pressed={tab === source} onClick={() => chooseSource(source)}>
+              {['Galeri','Unggah','Kamera'][i]}
+            </button>)}
+        </nav>
+      </div>
+      <div className="workspace">
+        <section aria-label="Foto bunga">
+          <div className="photo" onDragOver={e => e.preventDefault()} onDrop={e => {
+            e.preventDefault()
+            const file = e.dataTransfer.files[0]
+            if (tab === 'upload' && file) handleFile(file)
+          }}>
+            {tab === 'webcam' && <video hidden={!cameraOn} ref={videoRef} autoPlay playsInline muted />}
+            {previewUrl && !cameraOn && <img src={previewUrl} alt={truth || 'Foto bunga'} />}
+            {tab === 'upload' && <>
+              <input type="file" hidden accept="image/*" ref={fileInputRef} onChange={e => {
+                const file = e.target.files?.[0]
+                if (file) handleFile(file)
+                e.target.value = ''
+              }}/>
+              <button onClick={() => fileInputRef.current?.click()}>{previewUrl ? 'Ganti foto' : 'Pilih atau tarik foto ke sini'}</button>
+            </>}
+            {tab === 'webcam' && (cameraOn ?
+              <div><button onClick={capturePhoto}>Ambil foto</button> <button onClick={stopCamera}>Hentikan</button></div>
+              : <button onClick={startCamera}>{previewUrl ? 'Foto ulang' : 'Buka kamera'}</button>)}
           </div>
-
-          {tab === 'test' && (
-            <>
-              <div className="chips">
-                {['all', ...(meta?.classes ?? [])].map((c) => (
-                  <button
-                    key={c}
-                    className={`chip ${filterClass === c ? 'active' : ''}`}
-                    onClick={() => setFilterClass(c)}
-                  >
-                    {c === 'all' ? 'Semua' : c}
-                  </button>
-                ))}
-              </div>
-              <div className="gallery">
-                {samples.map((s) => (
-                  <button
-                    key={s.id}
-                    className={`thumb ${selectedTest?.id === s.id ? 'selected' : ''}`}
-                    onClick={() => setSelectedTest(s)}
-                    title={`#${s.id} ${s.class}`}
-                  >
-                    <img src={s.url} alt={s.class} loading="lazy" />
-                    <span>{s.class}</span>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-
-          {tab === 'upload' && (
-            <>
-              <div
-                className="dropzone"
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault()
-                  const f = e.dataTransfer.files[0]
-                  if (f) handleFile(f)
-                }}
-              >
-                <p>Klik atau tarik gambar bunga (JPG / PNG / WebP) ke sini</p>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  hidden
-                  onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    if (f) handleFile(f)
-                  }}
-                />
-              </div>
-              <div className="field">
-                <label>Label Asli (opsional untuk cek Benar/Salah)</label>
-                <select value={customTruth} onChange={(e) => setCustomTruth(e.target.value)}>
-                  <option value="">Tidak diketahui</option>
-                  {(meta?.classes ?? []).map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </>
-          )}
-
-          {tab === 'webcam' && (
-            <div className="webcam-box">
-              <video ref={videoRef} autoPlay playsInline muted />
-              <div className="btn-row">
-                {!cameraOn ? (
-                  <button className="btn primary" onClick={startCamera}>
-                    Mulai Kamera
-                  </button>
-                ) : (
-                  <>
-                    <button className="btn primary" onClick={capturePhoto}>
-                      Ambil Foto & Prediksi
-                    </button>
-                    <button className="btn" onClick={stopCamera}>
-                      Hentikan
-                    </button>
-                  </>
-                )}
-              </div>
-              <div className="field">
-                <label>Label Asli (opsional untuk cek Benar/Salah)</label>
-                <select value={customTruth} onChange={(e) => setCustomTruth(e.target.value)}>
-                  <option value="">Tidak diketahui</option>
-                  {(meta?.classes ?? []).map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
+          {tab === 'test' ? selectedTest && (
+            <div className="caption">
+              <div><small>Label asli</small><h2>{truth}</h2></div>
+              <a href="#gallery">Foto #{selectedTest.id} · Ganti foto</a>
             </div>
-          )}
+          ) : <label>Label asli (opsional)
+            <select value={customTruth} onChange={e => setCustomTruth(e.target.value)}>
+              <option value="">Tidak diketahui</option>
+              {meta?.classes.map(c => <option key={c}>{c}</option>)}
+            </select>
+          </label>}
         </section>
-
-        <section className="card">
-          <div className="controls">
-            <div className="field" style={{ marginTop: 0 }}>
-              <label>Model A</label>
-              <select value={modelA} onChange={(e) => setModelA(e.target.value)}>
-                {(meta?.models ?? []).map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.test_acc.toFixed(2)}% · {m.onnx_size_mb} MB)
-                  </option>
-                ))}
-              </select>
+        <section aria-label="Hasil perbandingan" aria-busy={loading}>
+          {comparison && <>
+            <div className="summary">
+              <h2>Hasil prediksi</h2>
+              <span>{comparison.ground_truth
+                ? `${comparison.results.filter(r => r.is_correct).length} dari ${comparison.results.length} benar`
+                : `${comparison.results.length} model`}</span>
             </div>
-            <div className="field" style={{ marginTop: 0 }}>
-              <label>Model B</label>
-              <select value={modelB} onChange={(e) => setModelB(e.target.value)}>
-                {(meta?.models ?? []).map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.test_acc.toFixed(2)}% · {m.onnx_size_mb} MB)
-                  </option>
-                ))}
-              </select>
+            <div className="columns headings" aria-hidden="true">
+              <span>Model</span><span>Prediksi</span><span>Keyakinan</span><span>Waktu</span>
             </div>
-            <button className="btn primary" disabled={loading || !previewUrl} onClick={() => void runCompare()}>
-              {loading ? 'Memproses...' : 'Bandingkan'}
-            </button>
-          </div>
-
-          {error && <div className="error-box">{error}</div>}
-
-          {previewUrl && (
-            <div className="preview-bar">
-              <img src={previewUrl} alt="Preview citra uji" />
-              <div className="preview-meta">
-                <h3>{previewLabel}</h3>
-                <p>Kelas target: {(meta?.classes ?? []).join(', ')}</p>
-              </div>
-            </div>
-          )}
-
-          {comparison && (
-            <div className="compare-grid">
-              {comparison.results.map((r) => (
-                <div className="result-card" key={r.model_id + r.model_name}>
-                  <div className="result-head">
-                    <div>
-                      <h4>{r.model_name}</h4>
-                      <small>{r.framework}</small>
+            {comparison.results.map(r => (
+              <details key={r.model_id}>
+                <summary className="columns">
+                  <span className="model">{r.model_name.replace(/^Exp [0-9]+: /, '')}</span>
+                  <span className={r.is_correct === false ? 'species wrong' : 'species'}>
+                    {r.predicted_class}
+                    {r.is_correct !== null && <small>{r.is_correct ? '✓ Benar' : '× Salah'}</small>}
+                  </span>
+                  <span className="score">{(r.confidence * 100).toFixed(2)}%
+                    <meter min="0" max="1" value={r.confidence} aria-label="Keyakinan" />
+                  </span>
+                  <span className="time">{r.latency_ms.toFixed(1)} ms</span>
+                </summary>
+                <div className="breakdown">
+                  <small>{r.model_name} · {r.framework}</small>
+                  {meta?.classes.map(c => {
+                    const p = r.probabilities.find(item => item.class === c)
+                    if (!p) return null
+                    return <div key={c} className={c === r.predicted_class ? 'row best' : 'row'}>
+                      {c}<span>{(p.prob * 100).toFixed(1)}%</span>
+                      <div><div style={{width: `${p.prob * 100}%`}} /></div>
                     </div>
-                    <span className="latency">{r.latency_ms.toFixed(1)} ms</span>
-                  </div>
-
-                  {r.is_correct === true && <span className="verdict ok">BENAR</span>}
-                  {r.is_correct === false && (
-                    <span className="verdict err">SALAH (Asli: {comparison.ground_truth})</span>
-                  )}
-                  {r.is_correct === null && <span className="verdict neutral">Tanpa Label Asli</span>}
-
-                  <div className="pred-main">
-                    <strong>{r.predicted_class}</strong>
-                    <span>{(r.confidence * 100).toFixed(2)}%</span>
-                  </div>
-
-                  <div className="bars">
-                    {r.probabilities.map((p, idx) => {
-                      const isTruth = comparison.ground_truth === p.class
-                      return (
-                        <div className="bar-row" key={p.class}>
-                          <span>{p.class}</span>
-                          <div className="bar-track">
-                            <div
-                              className={`bar-fill ${idx === 0 ? 'top' : isTruth ? 'truth' : ''}`}
-                              style={{ width: `${Math.max(1, p.prob * 100)}%` }}
-                            />
-                          </div>
-                          <span className="bar-pct">{(p.prob * 100).toFixed(1)}%</span>
-                        </div>
-                      )
-                    })}
-                  </div>
+                  })}
                 </div>
-              ))}
-            </div>
-          )}
+              </details>
+            ))}
+          </>}
+          <div role="status">
+            {error ? <p>{error} <button onClick={() => meta && previewUrl ? setRetry(retry+1) : location.reload()}>Coba lagi</button></p>
+            : loading ? 'Membandingkan semua model…' : !comparison && (tab === 'test' ? 'Memuat foto…' : 'Pilih atau ambil foto untuk melihat hasil semua model.')}
+          </div>
         </section>
       </div>
-
-      {meta && (
-        <section className="card table-card">
-          <h3>Ringkasan 7 Model ONNX Terverifikasi (SEED = {meta.seed})</h3>
-          <table>
+      {tab === 'test' && <section id="gallery">
+        <div className="intro">
+          <h2>Galeri uji ({visible.length})</h2>
+          <div className="filters">
+            {['all', ...(meta?.classes ?? [])].map(c =>
+              <button key={c} aria-pressed={filterClass === c} onClick={() => setFilterClass(c)}>
+                {c === 'all' ? 'Semua' : c}
+              </button>)}
+          </div>
+        </div>
+        <div className="gallery" key={filterClass}>
+          {visible.map(s => <button key={s.id} aria-pressed={selectedTest?.id === s.id}
+            onClick={() => {
+              setSelectedTest(s)
+              document.querySelector('h1')?.scrollIntoView()
+            }}>
+            <img src={s.url} loading="lazy" alt={s.class}/>#{s.id}
+          </button>)}
+        </div>
+      </section>}
+      {meta && <section id="models">
+        <h2>Daftar model</h2>
+        <p>Akurasi pada {meta.test_count} foto uji · Seed {meta.seed}</p>
+        <div className="scroll">
+<table>
             <thead>
               <tr>
                 <th>Model</th>
@@ -442,7 +314,7 @@ export default function App() {
                 <th>Input</th>
                 <th>Params</th>
                 <th>ONNX (MB)</th>
-                <th>Test Acc</th>
+                <th>Akurasi uji</th>
                 <th>Macro F1</th>
                 <th>Max Diff</th>
               </tr>
@@ -462,8 +334,8 @@ export default function App() {
               ))}
             </tbody>
           </table>
-        </section>
-      )}
-    </div>
+        </div>
+      </section>}
+    </main>
   )
 }

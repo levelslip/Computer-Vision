@@ -295,6 +295,7 @@ async fn compare_models(
     State(state): State<Arc<AppState>>,
     mut multipart: Multipart,
 ) -> Result<Json<CompareResponse>, ApiError> {
+    let mut all_models = false;
     let mut model_a = String::from("exp6_mobilenetv2_ft");
     let mut model_b = String::from("exp7_vit");
     let mut test_id: Option<usize> = None;
@@ -308,6 +309,7 @@ async fn compare_models(
     {
         let name = field.name().unwrap_or_default().to_string();
         match name.as_str() {
+            "all_models" => all_models = field.text().await.unwrap_or_default() == "true",
             "model_a" => {
                 model_a = field.text().await.unwrap_or_default().trim().to_string();
             }
@@ -343,15 +345,6 @@ async fn compare_models(
         }
     }
 
-    let m_a = state
-        .models
-        .get(&model_a)
-        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, format!("unknown model_a: {model_a}")))?;
-    let m_b = state
-        .models
-        .get(&model_b)
-        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, format!("unknown model_b: {model_b}")))?;
-
     let (img, resolved_gt, source) = if let Some(bytes) = image_bytes {
         let decoded = image::load_from_memory(&bytes)
             .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("invalid image: {e}")))?;
@@ -382,13 +375,18 @@ async fn compare_models(
         ));
     }
 
-    let res_a = run_one_model(m_a, &state.classes, &img, resolved_gt.as_deref()).await?;
-    let res_b = run_one_model(m_b, &state.classes, &img, resolved_gt.as_deref()).await?;
-
+    let pair = [model_a, model_b];
+    let ids = if all_models { state.models_order.as_slice() } else { &pair };
+    let mut results = Vec::with_capacity(ids.len());
+    for id in ids {
+        let model = state.models.get(id)
+            .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, format!("unknown model: {id}")))?;
+        results.push(run_one_model(model, &state.classes, &img, resolved_gt.as_deref()).await?);
+    }
     Ok(Json(CompareResponse {
         ground_truth: resolved_gt,
         image_source: source,
-        results: vec![res_a, res_b],
+        results,
     }))
 }
 
