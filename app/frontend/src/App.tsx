@@ -263,7 +263,6 @@ export default function App() {
                   <span className="time">{r.latency_ms.toFixed(1)} ms</span>
                 </summary>
                 <div className="breakdown">
-                  <small>{r.model_name} · {r.framework}</small>
                   {meta?.classes.map(c => {
                     const p = r.probabilities.find(item => item.class === c)
                     if (!p) return null

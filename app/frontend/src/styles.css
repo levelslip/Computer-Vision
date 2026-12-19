@@ -120,3 +120,19 @@ th { background: var(--mist) }
   .time, .score { font-size: 13px }
   .filters button { padding: 8px 10px }
 }
+/* Desktop comparison returns beside the flower, with each model as a dropdown. */
+.workspace { display:grid; grid-template-columns:minmax(300px, .78fr) minmax(0, 1.22fr); gap:clamp(20px,3vw,40px); align-items:start }
+.workspace > section { max-width:none; margin:0; min-width:0 }
+.photo { height:clamp(340px,38vw,480px) }
+.workspace > section[aria-label="Hasil perbandingan"] { padding-top:4px }
+.workspace .summary h2 { font-size:30px }
+.workspace .columns { grid-template-columns:minmax(150px,1.5fr) minmax(100px,1fr) minmax(74px,.7fr) 62px; gap:10px; padding:10px 6px }
+.workspace .species { font-size:17px }
+.workspace .score { font-size:13px }
+.workspace .breakdown { padding:8px 16px 16px }
+@media (max-width:990px) {
+  .workspace { grid-template-columns:1fr; gap:24px }
+  .workspace > section[aria-label="Foto bunga"] { max-width:800px; margin:0 auto }
+  .workspace > section[aria-label="Hasil perbandingan"] { width:100% }
+  .photo { height:clamp(280px,48vw,420px) }
+}
