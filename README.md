@@ -7,7 +7,7 @@ https://romakelapa-flowers299-cv.static.hf.space
 
 Video demo aplikasi:
 
-[![Tonton video demo Flowers299](figures/demo_preview.jpg)](demo_flowers299.mp4)
+https://github.com/user-attachments/assets/87d334e2-7b59-4f87-87de-95245e5ba299
 
 ## Ringkasan Hasil Evaluasi
 
