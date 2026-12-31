@@ -3,10 +3,14 @@ name = "flowers-cv-backend"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = ["coreml"]
+coreml = ["ort/coreml"]
+
 [dependencies]
 axum = { version = "0.8.9", features = ["multipart"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
-ort = { version = "2.0.0-rc.15", features = ["download-binaries", "coreml"] }
+ort = { version = "2.0.0-rc.15", features = ["download-binaries"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }

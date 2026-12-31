@@ -1,4 +1,4 @@
-# LAPORAN POIN 6
+# LAPORAN IMPLEMENTASI APLIKASI
 # APLIKASI SISTEM *COMPUTER VISION* FLOWERS299
 # RUST AXUM, ONNX RUNTIME (COREML), DAN VITE REACT
 
@@ -7,14 +7,15 @@ Dosen Pengampu: Nurochman
 Backend: Rust 1.100.1 (Axum 0.8.9 + ORT 2.0.0-rc.15 ONNX Runtime / CoreML)  
 Frontend: Vite 6 + React 19 + TypeScript (dibangun melalui Bun 1.4.5)  
 Model: Seluruh 7 model (Exp 1–Exp 7) dalam format ONNX + backup native  
+Demo Daring: https://romakelapa-flowers299-cv.static.hf.space (ONNX Runtime Web)
 
-## 6.1 Kode Program dan Arsitektur Sistem
+## 1. Kode Program dan Arsitektur Sistem
 
 Aplikasi sistem *computer vision* dirancang untuk menyajikan inferensi klasifikasi citra bunga Flowers299 (subset 5 kelas: Daisy, Lotus, Orchid, Roses, Sunflower) secara cepat tanpa ketergantungan *runtime* Python saat melayani permintaan pengguna. Seluruh 7 model hasil pelatihan dari TensorFlow/Keras (Eksperimen 1–6) dan PyTorch/Transformers (Eksperimen 7) diekspor satu kali ke format standar ONNX menggunakan `scripts/export_models.py`, lalu dimuat ke memori oleh *server* tunggal Rust berbasis Axum dan ONNX Runtime (*execution provider* CoreML pada Apple Silicon M1 dengan *fallback* otomatis ke CPU).
 
-Struktur kode aplikasi dipisahkan secara ringkas menjadi tiga komponen: `scripts/export_models.py` (pelatihan, pencadangan `.keras`/safetensors, ekspor `.onnx`, dan pembuatan manifest), `app/backend/src/main.rs` (*API server*, *preprocessing* citra, serta penyajian file statis `dist/` dan *test set*), serta `app/frontend/src/App.tsx` (antarmuka interaktif berbasis Vite, React, dan TypeScript). Daftar tujuh model ONNX yang dimuat, hasil verifikasi *parity* terhadap model asli, serta median latensi inferensi aktual pada *server* Rust CoreML disajikan pada Tabel 6.1.
+Struktur kode aplikasi dipisahkan secara ringkas menjadi tiga komponen: `scripts/export_models.py` (pelatihan, pencadangan `.keras`/safetensors, ekspor `.onnx`, dan pembuatan manifest), `app/backend/src/main.rs` (*API server*, *preprocessing* citra, serta penyajian file statis `dist/` dan *test set*), serta `app/frontend/src/App.tsx` (antarmuka interaktif berbasis Vite, React, dan TypeScript). Daftar tujuh model ONNX yang dimuat, hasil verifikasi *parity* terhadap model asli, serta median latensi inferensi aktual pada *server* Rust CoreML disajikan pada Tabel 1.
 
-**Tabel 6.1** Daftar 7 Model ONNX Terverifikasi dan Latensi Aktual Server Rust CoreML
+**Tabel 1** Daftar 7 Model ONNX Terverifikasi dan Latensi Aktual Server Rust CoreML
 
 | Model | Framework | ONNX (MB) | Test Acc | Macro F1 | Max Diff | Median (ms) |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -30,7 +31,7 @@ Keterangan: Latensi diukur sebagai median dari 5 permintaan berurutan pasca *war
 
 Berkas sumber lengkap tersedia pada [export_models.py](../scripts/export_models.py), [main.rs](../app/backend/src/main.rs), dan [App.tsx](../app/frontend/src/App.tsx).
 
-### 6.1.1 Cuplikan Inti Inferensi Backend Rust
+### 1.1 Cuplikan Inti Inferensi Backend Rust
 
 ```rust
 async fn run_one_model(
@@ -54,11 +55,11 @@ async fn run_one_model(
 }
 ```
 
-### 6.1.2 Strategi Penyimpanan Citra dan Metadata
+### 1.2 Strategi Penyimpanan Citra dan Metadata
 
 Citra mentah *dataset* tidak disalin ke dalam *BLOB database*. Berkas JPEG tetap disimpan di direktori `Flowers299/` dan disajikan sebagai *streaming* file statis melalui `ServeDir` pada rute `/test-images/<rel_path>`. Daftar 238 citra *test set* (3,41 MB JPEG dari subset 5 kelas sebesar 22,81 MB) diindeks menggunakan berkas ringan `models/test_manifest.json` (24,8 KB) yang dimuat sekali ke memori saat *server* aktif. Citra *upload* maupun *webcam* di-decode dan diprediksi langsung di RAM tanpa penulisan berkas sementara ke disk. Apabila pada tahap lanjutan diperlukan penyimpanan riwayat prediksi pengguna atau filter metadata 115.944 citra, pola *hybrid* (gambar tetap di *filesystem*, metadata dan riwayat di SQLite) dapat ditambahkan tanpa mengubah alur inferensi.
 
-## 6.2 Tampilan dan Fungsi Program
+## 2. Tampilan dan Fungsi Program
 
 Antarmuka aplikasi dirancang dalam dua panel utama agar alur pemilihan citra dan perbandingan dua model secara berdampingan (*side-by-side*) mudah diamati. Seluruh fitur inti mencakup:
 
@@ -70,17 +71,17 @@ Antarmuka aplikasi dirancang dalam dua panel utama agar alur pemilihan citra dan
 
 ![Tampilan utama aplikasi](../figures/app_fig1.png)
 
-**Gambar 6.1** Tampilan utama aplikasi pada citra uji #0 (Lotus): kedua model benar beserta tabel ringkasan 7 model ONNX.
+**Gambar 1** Tampilan utama aplikasi pada citra uji #0 (Lotus): kedua model benar beserta tabel ringkasan 7 model ONNX.
 
 ![Perbandingan side-by-side citra #27](../figures/app_fig2.png)
 
-**Gambar 6.2** Perbandingan *side-by-side* pada citra uji #27 (Orchid): MobileNetV2 salah memprediksi Roses (91,75%), sedangkan ViT benar Orchid (97,20%).
+**Gambar 2** Perbandingan *side-by-side* pada citra uji #27 (Orchid): MobileNetV2 salah memprediksi Roses (91,75%), sedangkan ViT benar Orchid (97,20%).
 
 ![Tampilan tab Upload](../figures/app_fig3.png)
 
-**Gambar 6.3** Tampilan tab *Upload* dengan area *drag-and-drop* dan pilihan label asli opsional untuk verifikasi benar atau salah.
+**Gambar 3** Tampilan tab *Upload* dengan area *drag-and-drop* dan pilihan label asli opsional untuk verifikasi benar atau salah.
 
-## 6.3 Alur Demo Program
+## 3. Alur Demo Program
 
 Alur demonstrasi aplikasi dari awal hingga verifikasi prediksi berlangsung dalam lima langkah berikut:
 

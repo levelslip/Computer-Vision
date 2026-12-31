@@ -14,7 +14,9 @@ use axum::{
     routing::{get, post},
 };
 use image::{DynamicImage, imageops::FilterType};
-use ort::{ep::CoreML, session::Session, value::Tensor};
+#[cfg(feature = "coreml")]
+use ort::ep::CoreML;
+use ort::{session::Session, value::Tensor};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use tower_http::{cors::CorsLayer, services::ServeDir};
@@ -132,18 +134,26 @@ fn load_models(models_dir: &Path, manifest: &ModelsManifest) -> HashMap<String, 
     let mut map = HashMap::new();
     for meta in &manifest.models {
         let model_path = models_dir.join(&meta.onnx_file);
-        let coreml_session = Session::builder(&env)
-            .expect("ort session builder")
-            .with_execution_providers([CoreML::default().build()])
-            .ok()
-            .and_then(|mut b| b.commit_from_file(&model_path).ok());
-        let session = coreml_session.unwrap_or_else(|| {
-            eprintln!("[warn] {} CoreML unavailable, using CPU", meta.id);
-            Session::builder(&env)
-                .expect("ort cpu builder")
-                .commit_from_file(&model_path)
-                .unwrap_or_else(|err| panic!("failed to load {}: {err}", model_path.display()))
-        });
+        #[cfg(feature = "coreml")]
+        let session = {
+            let coreml_session = Session::builder(&env)
+                .expect("ort session builder")
+                .with_execution_providers([CoreML::default().build()])
+                .ok()
+                .and_then(|mut b| b.commit_from_file(&model_path).ok());
+            coreml_session.unwrap_or_else(|| {
+                eprintln!("[warn] {} CoreML unavailable, using CPU", meta.id);
+                Session::builder(&env)
+                    .expect("ort cpu builder")
+                    .commit_from_file(&model_path)
+                    .unwrap_or_else(|err| panic!("failed to load {}: {err}", model_path.display()))
+            })
+        };
+        #[cfg(not(feature = "coreml"))]
+        let session = Session::builder(&env)
+            .expect("ort cpu builder")
+            .commit_from_file(&model_path)
+            .unwrap_or_else(|err| panic!("failed to load {}: {err}", model_path.display()));
         let input_name = session.inputs()[0].name().to_string();
         println!(
             "[loaded] {} ({:.2} MB, input={input_name})",
@@ -418,11 +428,15 @@ async fn main() {
         dataset_root: dataset_root.clone(),
     });
 
+    let host: std::net::IpAddr = std::env::var("HOST")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| std::net::IpAddr::from([127, 0, 0, 1]));
     let port: u16 = std::env::var("PORT")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(8080);
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let addr = SocketAddr::from((host, port));
 
     let app = Router::new()
         .route("/api/health", get(|| async { "ok" }))

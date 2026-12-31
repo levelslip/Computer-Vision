@@ -1,47 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  detectWebGPU,
+  fetchStaticModels,
+  fetchStaticSamples,
+  isModelCached,
+  runStaticCompare,
+  type DownloadProgress,
+  type ModelMeta,
+  type ModelsResponse,
+  type PredictionResult,
+  type TestSample,
+} from './onnxClient'
 
-interface ModelMeta {
-  id: string
-  name: string
-  method: string
-  framework: string
-  onnx_file: string
-  onnx_size_mb: number
-  total_params: number
-  input_size: number
-  test_acc: number
-  macro_f1: number
-  max_onnx_diff: number
-}
-
-interface ModelsResponse {
-  classes: string[]
-  seed: number
-  test_count: number
-  models: ModelMeta[]
-}
-
-interface TestSample {
-  id: number
-  class: string
-  url: string
-}
-
-interface ProbItem {
-  class: string
-  prob: number
-}
-
-interface PredictionResult {
-  model_id: string
-  model_name: string
-  framework: string
-  predicted_class: string
-  confidence: number
-  is_correct: boolean | null
-  latency_ms: number
-  probabilities: ProbItem[]
-}
+const STATIC_MODE = import.meta.env.VITE_STATIC_MODE === 'true'
+const DEFAULT_STATIC_MODEL = 'exp6_mobilenetv2_ft'
 
 interface CompareResponse {
   ground_truth: string | null
@@ -56,6 +28,15 @@ export default function App() {
   const [samples, setSamples] = useState<TestSample[]>([])
   const [filterClass, setFilterClass] = useState('all')
   const [tab, setTab] = useState<InputTab>('test')
+  const [selectedIds, setSelectedIds] = useState<string[]>([DEFAULT_STATIC_MODEL])
+  const [dlProgress, setDlProgress] = useState<DownloadProgress | null>(null)
+  const [hasWebGPU, setHasWebGPU] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    if (STATIC_MODE) {
+      detectWebGPU().then(setHasWebGPU)
+    }
+  }, [])
 
   const [selectedTest, setSelectedTest] = useState<TestSample | null>(null)
   const [customFile, setCustomFile] = useState<Blob | null>(null)
@@ -72,15 +53,30 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    fetch('/api/models')
-      .then((r) => r.json())
-      .then(setMeta)
-      .catch(() => setError('Gagal memuat daftar model dari server Rust.'))
+    const load = STATIC_MODE
+      ? fetchStaticModels()
+      : fetch('/api/models').then((r) => r.json())
+    load
+      .then((data: ModelsResponse) => {
+        setMeta(data)
+        if (STATIC_MODE && !data.models.some((m) => m.id === DEFAULT_STATIC_MODEL)) {
+          setSelectedIds(data.models[0] ? [data.models[0].id] : [])
+        }
+      })
+      .catch(() =>
+        setError(
+          STATIC_MODE
+            ? 'Gagal memuat daftar model.'
+            : 'Gagal memuat daftar model dari server Rust.',
+        ),
+      )
   }, [])
 
   useEffect(() => {
-    fetch('/api/test-samples')
-      .then((r) => r.json())
+    const load = STATIC_MODE
+      ? fetchStaticSamples()
+      : fetch('/api/test-samples').then((r) => r.json())
+    load
       .then((list: TestSample[]) => {
         setSamples(list)
         setSelectedTest(list[0] ?? null)
@@ -99,13 +95,52 @@ export default function App() {
 
   const [retry, setRetry] = useState(0)
   useEffect(() => {
-    setComparison(null)
+    setDlProgress(null)
+    if (!STATIC_MODE) setComparison(null)
     const test = tab === 'test' ? selectedTest : null
     const file = tab === 'test' ? null : customFile
     if (!meta || (!test && !file)) {
       setLoading(false)
       return
     }
+
+    if (STATIC_MODE) {
+      const chosenModels: ModelMeta[] = meta.models.filter((m) => selectedIds.includes(m.id))
+      if (chosenModels.length === 0) {
+        setLoading(false)
+        return
+      }
+      let cancelled = false
+      const gt = test ? test.class : customTruth || null
+      const source = test ? test.url : file!
+      setLoading(true)
+      setError(null)
+      runStaticCompare(source, chosenModels, meta.classes, gt, (p) => {
+        if (!cancelled) setDlProgress(p)
+      })
+        .then((results) => {
+          if (!cancelled) {
+            setComparison({
+              ground_truth: gt,
+              image_source: test ? 'test_set' : tab,
+              results,
+            })
+          }
+        })
+        .catch((err) => {
+          if (!cancelled) setError(err?.message || 'Prediksi gagal.')
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setLoading(false)
+            setDlProgress(null)
+          }
+        })
+      return () => {
+        cancelled = true
+      }
+    }
+
     const controller = new AbortController()
     const fd = new FormData()
     fd.append('all_models', 'true')
@@ -129,7 +164,17 @@ export default function App() {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [meta, tab, selectedTest, customFile, customTruth, retry])
+  }, [meta, tab, selectedTest, customFile, customTruth, retry, selectedIds])
+
+  const toggleModel = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id)
+        ? prev.length > 1
+          ? prev.filter((item) => item !== id)
+          : prev
+        : [...prev, id],
+    )
+  }
 
   useEffect(() => () => {
     if (customPreview) URL.revokeObjectURL(customPreview)
@@ -239,6 +284,57 @@ export default function App() {
           </label>}
         </section>
         <section aria-label="Hasil perbandingan" aria-busy={loading}>
+          {STATIC_MODE && meta && (
+            <div className="model-picker" aria-label="Pilih model untuk dimuat di browser">
+              <div className="model-picker-head">
+                <div>
+                  <strong>Pilih model</strong>
+                  <span className="engine-badge">
+                    {hasWebGPU === null
+                      ? 'Mendeteksi engine…'
+                      : hasWebGPU
+                        ? 'WebGPU aktif'
+                        : 'WASM CPU'}
+                  </span>
+                </div>
+                <span className="picker-hint">{selectedIds.length}/{meta.models.length} dipilih</span>
+              </div>
+              <div className="model-grid">
+                {meta.models.map((m) => {
+                  const active = selectedIds.includes(m.id)
+                  const cached = isModelCached(m.id)
+                  const shortName = m.name.replace(/^Exp [0-9]+: /, '')
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={active ? 'model-chip active' : 'model-chip'}
+                      aria-pressed={active}
+                      onClick={() => toggleModel(m.id)}
+                    >
+                      <span className="chip-name">{shortName}</span>
+                      <span className="chip-meta">
+                        {cached ? '✓ ' : ''}
+                        {m.onnx_size_mb.toFixed(1)} MB
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+          {dlProgress && (
+            <div className="dl-progress" role="status">
+              <div className="dl-meta">
+                <span>Mengunduh {dlProgress.modelName}</span>
+                <span>
+                  {(dlProgress.loaded / 1_000_000).toFixed(1)} / {(dlProgress.total / 1_000_000).toFixed(1)} MB
+                  {' '}({Math.min(100, Math.round((dlProgress.loaded / dlProgress.total) * 100))}%)
+                </span>
+              </div>
+              <progress max={dlProgress.total} value={dlProgress.loaded} />
+            </div>
+          )}
           {comparison && <>
             <div className="summary">
               <h2>Hasil prediksi</h2>
@@ -277,7 +373,8 @@ export default function App() {
           </>}
           <div role="status">
             {error ? <p>{error} <button onClick={() => meta && previewUrl ? setRetry(retry+1) : location.reload()}>Coba lagi</button></p>
-            : loading ? 'Membandingkan semua model…' : !comparison && (tab === 'test' ? 'Memuat foto…' : 'Pilih atau ambil foto untuk melihat hasil semua model.')}
+            : loading && !dlProgress ? (STATIC_MODE ? 'Menjalankan inferensi ONNX di browser…' : 'Membandingkan semua model…')
+            : !comparison && !dlProgress && (tab === 'test' ? 'Memuat foto…' : 'Pilih atau ambil foto untuk melihat hasil model terpilih.')}
           </div>
         </section>
       </div>

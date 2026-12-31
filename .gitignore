@@ -9,8 +9,10 @@ app/backend/target/
 app/frontend/node_modules/
 app/frontend/dist/
 
-# OS & Python / Jupyter caches
+# OS, Office lock files, generated DOCX & Python / Jupyter caches
 .DS_Store
+~$*
+*.docx
 __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
