@@ -5,8 +5,9 @@ Repositori tugas akhir mata kuliah Computer Vision (Dosen Pengampu: Nurochman). 
 Demo daring (berjalan langsung di browser melalui ONNX Runtime Web):
 https://romakelapa-flowers299-cv.static.hf.space
 
-Video demo aplikasi (27 detik, dengan narasi Bahasa Indonesia dan teks keterangan):
-[demo_flowers299.mp4](demo_flowers299.mp4)
+Video demo aplikasi:
+
+[![Tonton video demo Flowers299](figures/demo_preview.jpg)](demo_flowers299.mp4)
 
 ## Ringkasan Hasil Evaluasi
 
